@@ -1,7 +1,24 @@
-# Ealo · transformations OpenWeather
+# Airlo · Méthode de transformation OpenWeather · 1.3.16
 
-Méthode exécutable offerte aux destinataires conformément à l’article 4.6(b) de l’ODbL. Avec Node.js 24 ou ultérieur, exécuter `node --test reproduce.test.mjs`. Les quatre exemples construisent exclusivement des entrées synthétiques. Pour contrôler chaque modification du backend, exécuter les mêmes tests avec EALO_REFERENCE égal à l’URL file: absolue du module de référence model.ts. Aligner la version publiée avant de déployer une transformation modifiée.
+Version du 26 décembre 2026. Cette méthode permet de reproduire les transformations des données OpenWeather effectuées par le serveur pour Airlo 1.3.16. Elle ne contient ni données réelles ni identifiants de connexion.
 
-Appeler job avec le flux, le point et la date en millisecondes UTC. Les quatre entrées correspondent respectivement aux ressources OpenWeather 2.5 weather, forecast, air_pollution/forecast et air_pollution/history. Utiliser les unités métriques pour la météo et la fenêtre H−1 à H en secondes Unix pour history. Appeler envelope avec la réponse amont, la date de collecte, la politique, le nom OpenWeather et l’identifiant UUID de la réponse à reproduire. Le Worker fournit ces métadonnées à l’exécution. delivered applique la date de mise en cache (null en son absence) et la provenance edge lors d’une lecture du cache. Les règles publiées dans transform.ts définissent les unités, les qualifications de champs, les pas de temps et les bornes de validité. Le calcul de l’AQI est effectué séparément sur le téléphone.
+## Exécuter les quatre exemples hors connexion
 
-Weather data provided by [OpenWeather](https://openweathermap.org/). Données et base dérivée sous [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Les contenus protégés OpenWeather adaptés restent sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Ealo a normalisé les champs, unités, coordonnées, échéances et métadonnées. Méthode, exemples synthétiques et documentation © ProdBuildr, utilisables sous CC BY-SA 4.0. Aucun accès aux services Ealo ou OpenWeather nécessaire pour les tests.
+Décompressez l’archive. Dans ce dossier, avec Node.js 24 ou ultérieur, lancez `node --test reproduce.test.mjs`. Aucun module à installer. Les quatre tests utilisent exclusivement les données fictives définies dans ce fichier et vérifient les sorties attendues.
+
+| Flux | Ressource OpenWeather 2.5 | Opérations illustrées |
+| --- | --- | --- |
+| weather/current | weather | Vent en km/h, code météo principal |
+| weather/forecast | forecast | Prévisions à trois heures, probabilité en %, cumul pluie et neige en mm |
+| air/forecast | air_pollution/forecast | Concentrations horaires de cinq polluants, zéro conservé |
+| air/history-pair | air_pollution/history | Deux échéances consécutives, H−1 et H |
+
+## Reproduire une réponse
+
+1. Appelez `job` avec le flux, le point de recherche et l’instant en millisecondes UTC. La météo utilise les coordonnées arrondies au centième et les unités métriques. Les concentrations Air conservent les coordonnées du point. Les bornes de la requête historique sont en secondes Unix.
+2. Passez à `envelope` le résultat de `job`, la réponse OpenWeather, la date de collecte en millisecondes, la politique `defaults`, le nom « OpenWeather » et l’identifiant de réponse à reproduire. Sans identifiant, un UUID est généré. Les fonctions de `transform.ts` définissent les conversions, les états des champs, la sélection des échéances et la validité.
+3. Pour la livraison, `delivered` applique la date de mise en cache au format ISO (ou null) et un booléen indiquant une lecture depuis le cache. Ces métadonnées sont fournies par le serveur.
+
+L’AQI est calculé séparément sur le téléphone. Les températures horaires WeatherAPI et les autres fournisseurs ne relèvent pas de cette méthode. Consultez LICENCES.md pour les attributions et les licences.
+
+La version 1.3.17 conserve les transformations de la 1.3.16. [Méthode et téléchargement gratuit](https://www.melchior.pm/airlo/methode-openweather/).

@@ -33,6 +33,7 @@ type Weather = {
   windKmh: Field<number>;
   windFromDeg: Field<number>;
   condition: Field<Condition>;
+  weatherId?: number;
 };
 type Prediction = Weather & {
   precipitationMm3h: Field<number>;
@@ -150,6 +151,10 @@ function weather(r: Record<string, unknown>, validAt: string): Weather {
     windKmh: numeric(w.speed, 0, Infinity, (n) => n * 3.6),
     windFromDeg: numeric(w.deg, 0, 360, (n) => n % 360),
     condition,
+    // Preserve the primary code only. Legacy scalar inputs still feed condition.
+    ...(Array.isArray(r.weather) && cond.state === "valid" && Number.isInteger(cond.value)
+      ? { weatherId: cond.value }
+      : {}),
   };
 }
 function timestamp(x: unknown) {
@@ -161,6 +166,26 @@ function timestamp(x: unknown) {
     throw new Failure(502, "upstreamInvalid");
   return x * 1000;
 }
+function precipitation(r: Record<string,unknown>, validForecast: boolean): Field<number> {
+  const component = (source: unknown): Field<number> => {
+    if (source === undefined) return {state:"absent"};
+    if (source === null) return {state:"null"};
+    if (typeof source !== "object" || Array.isArray(source)) return {state:"invalid"};
+    if (!("3h" in source)) return {state:"invalid"};
+    return numeric((source as Record<string,unknown>)["3h"], 0);
+  };
+  const rain = component(r.rain);
+  const snow = component(r.snow);
+  if (rain.state === "absent" && snow.state === "absent") {
+    return validForecast ? {state:"valid", value:0} : {state:"invalid"};
+  }
+  if (rain.state === "absent") return snow;
+  if (snow.state === "absent") return rain;
+  if (rain.state !== "valid") return rain;
+  if (snow.state !== "valid") return snow;
+  return {state:"valid", value:rain.value+snow.value};
+}
+
 export function normalize(j: Job, raw: unknown): Data {
   const root = object(raw),
     current = j.flow === "weather/current",
@@ -182,10 +207,15 @@ export function normalize(j: Job, raw: unknown): Data {
   if (meteo) {
     const samples = rows.map((entry, i) => {
       const r = object(entry);
+      const sample = weather(r, iso(times[i]));
+      const probability = numeric(r.pop, 0, 1, (n) => 100 * n);
+      const validForecast = probability.state === "valid" || Object.values(sample).some(
+        field => typeof field === "object" && field.state === "valid",
+      );
       return {
-        ...weather(r, iso(times[i])),
-        precipitationMm3h: numeric(object(r.rain)["3h"], 0),
-        precipitationProbabilityPct: numeric(r.pop, 0, 1, (n) => 100 * n),
+        ...sample,
+        precipitationMm3h: precipitation(r, validForecast),
+        precipitationProbabilityPct: probability,
       };
     });
     if (
@@ -207,6 +237,7 @@ export function normalize(j: Job, raw: unknown): Data {
         windKmh,
         windFromDeg,
         condition,
+        weatherId,
       } = samples[0];
       return {
         kind: "weather.current",
@@ -217,6 +248,7 @@ export function normalize(j: Job, raw: unknown): Data {
           windKmh,
           windFromDeg,
           condition,
+          ...(weatherId === undefined ? {} : { weatherId }),
         },
       };
     }
@@ -254,7 +286,7 @@ export function envelope(
   now: number,
   p: Policy,
   provider: string,
-  responseId = crypto.randomUUID(),
+  responseId: string = crypto.randomUUID(),
 ) {
   const data = normalize(j, raw),
     idx = flows.indexOf(j.flow);
@@ -298,7 +330,6 @@ export function envelope(
   };
 }
 
-// Cache delivery metadata are supplied by the serving infrastructure.
 export function delivered(batch: ReturnType<typeof envelope>, cachedAt: string | null, edgeHit: boolean) {
   return {...batch, cache: {...batch.cache, cachedAt, servedFrom: edgeHit ? "edge" : "upstream"}};
 }
